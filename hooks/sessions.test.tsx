@@ -21,7 +21,7 @@ const drawUser = ($: $T, requestId: string, text: string) =>
 const STAMP = /^\[\d\d:\d\d:\d\d\] /
 
 // A folder held in memory, shared by every session the test runs in turn.
-const disk = (on: On, files: Map<string, string>, session: { id: string }) => {
+const disk = (on: On, files: Map<string, string>, session: { id: string }, afterRead?: (path: string) => void) => {
   // a file already there counts as written in the order the map holds it, oldest first
   let tick = 0
   const mtimes = new Map<string, number>([...files.keys()].map(f => [f, ++tick]))
@@ -37,6 +37,7 @@ const disk = (on: On, files: Map<string, string>, session: { id: string }) => {
   on('fs.read', (_, e) => {
     const text = files.get(e.path)
     if (text === undefined) throw Object.assign(new Error('no such file'), { code: 'ENOENT' })
+    afterRead?.(e.path)
     return { value: text }
   })
   on('fs.exists', (_, e) => ({ value: files.has(e.path) }))
@@ -107,6 +108,25 @@ test('one session resumed in two windows: the other window writes the shared fil
   files.set('/work/.message-times/stamps-s-a.tsv', files.get('/work/.message-times/stamps-s-a.tsv')! + 'u-x\t2026-10-30T00:00:00.000Z\tuser:there\n')
   await prompt($, 'u-2', 'here again')
   expect(Object.keys(parseFile(files.get('/work/.message-times/stamps-s-a.tsv')!)).sort()).toEqual(['u-1', 'u-2', 'u-x'])
+})
+
+// REPRODUCTION (kept for Dex, s867): the other window writes the shared file after this window read it
+// and before this window writes it back. Its note is gone from the file when this write lands, and stays
+// gone if that was the other window's last note. Fails on 0.4.0 by design: it is the case a fix must pass.
+test('one session resumed in two windows: the other window writes between this one\'s read and its write, and its note stays', async ($, on) => {
+  const files = new Map<string, string>()
+  const shared = '/work/.message-times/stamps-s-a.tsv'
+  let race = false
+  disk(on, files, { id: 's-a' }, path => {
+    if (!race || path !== shared) return
+    race = false
+    files.set(shared, files.get(shared)! + 'u-x\t2026-10-30T00:00:00.000Z\tuser:there\n')
+  })
+  await start($)
+  await prompt($, 'u-1', 'here')
+  race = true
+  await prompt($, 'u-2', 'here again')
+  expect(Object.keys(parseFile(files.get(shared)!)).sort()).toEqual(['u-1', 'u-2', 'u-x'])
 })
 
 test('/clear: a row of the new conversation saying what an old one said is drawn without the old time', async ($, on) => {
