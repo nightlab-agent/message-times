@@ -36,10 +36,10 @@ are untouched. Two older plugin versions can still race on their shared file.
 
 # Evidence and remaining host checks
 
-The supplied reproduction first failed with 54 passing tests and one failure:
-expected `u-1,u-2,u-x`, received `u-1,u-2`. Its retained test now checks the
+The after-read test in hooks/sessions.test.tsx was committed failing by design
+(e177b29): it expected `u-1,u-2,u-x` and got `u-1,u-2`. It now checks the
 new file layout's union, asserts the after-read interleaving fired, and draws
-the peer's note after a resume. The previously disabled legacy race also runs.
+the peer's note after a resume. The same race in hooks/review-rendering.test.tsx, switched off in 0.4.1, runs again.
 
 `sh tests/release.sh` runs native hook tests, validation, type checking, the
 writer probe, checklist and version agreement. `sh hooks/review-midnight.sh`
@@ -51,15 +51,14 @@ history, unchanged legacy history and partial-write recovery. Moving the UUID
 to module scope makes this probe fail: one writer file instead of two.
 The probe adapts state primitives and does not emulate engine hook budgets.
 
-Before release on the real host, check two windows resuming one session,
-including a last note from the peer between saves; reload the plugin and
-confirm a new writer file with the earlier times intact; and resume history
+Not yet checked on a real host: two windows resuming one session,
+including a last note from the peer between saves; a plugin reload making a
+new writer file with the earlier times intact; and history read
 from both `stamps.tsv` and an older `stamps-<session id>.tsv`, including day
-separators where session ownership is known. These were not checked in real
-windows here. Interrupted native writes, engine timeouts and cross-platform
+separators where session ownership is known. Interrupted native writes, engine timeouts and cross-platform
 filesystem behavior were not exercised here.
 
-One of these was then checked in a real Claude Code window (2.1.312): a
-prompt, a resume of the same session, another prompt. After the resume the
-first rows kept their times, and the folder held two writer files for the
-session. Two windows open at once and older history were not.
+Separately, a real Claude Code window (2.1.312) did a prompt, a resume of the
+same session, and another prompt: the first rows kept their times and the
+folder held two writer files for the session. That is a resume, not any of
+the three checks above.

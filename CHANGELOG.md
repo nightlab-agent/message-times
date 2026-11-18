@@ -5,15 +5,17 @@ The form is Keep a Changelog; versions follow SemVer.
 ## 0.4.2 - 2026-11-19
 
 ### Fixed
-- Windows resuming one session now write separate files, using a writer id
-  made at hook activation. One window's save cannot replace another writer's
-  file. Older session files and `stamps.tsv` remain read-only history.
+- Two windows resuming one session now save to separate files, each named by
+  a random id made when the plugin's hooks start, so one window's save does not
+  overwrite the other's (shown in the tests, not yet in two real windows). Older session files and `stamps.tsv` remain read-only history.
 - Duplicate row ids across files keep the earliest observation, independent
-  of file read order; equal times use the alphabetically first text key.
+  of file read order; equal times keep the text key that sorts first by character code.
 
 ### Tests
-- Retained after-read race, activation ownership probe, session history beyond
-  the startup cap, duplicate-id controls and partial-write recovery. An
+- New tests cover: a second window saving between this window's read and
+  write; separate files per activation; a resumed session's older files beyond
+  the 50-file limit; duplicate row ids; and a cut-short file being repaired by
+  the next note. An
   interrupted write can still lose rows in its own writer's file if the
   process exits before retrying.
 - Seen in a real Claude Code window: resuming a session makes a second writer

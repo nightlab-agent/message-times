@@ -133,13 +133,14 @@ One folder, `.message-times` under the project the session runs in, holding:
   id, the time, and the first 160 characters of what you typed or what the
   model answered. Each activation makes a random writer id when its hooks
   register and writes only its own file. Two windows resuming the same
-  session therefore save to different files. A reload makes another writer
-  file; earlier files stay as history. At start a session reads the 50 most
-  recently written notes files and its own session's files, including older
-  `stamps-<session id>.tsv` files. It reads its own history again at the first
+  session therefore save to different files. A resume makes another writer
+  file (seen in a real window; a plugin reload should too, not yet checked);
+  earlier files stay as history. At start a session reads the 50 most
+  recently written notes files and its own session's files, including its older
+  `stamps-<session id>.tsv` file. It reads its own history again at the first
   new note. A `stamps.tsv` left by version 0.3.4 or earlier counts toward the
   50-file limit. Both older formats are read only. Duplicate row ids keep
-  the earliest noted time; equal times use the alphabetically first text key.
+  the earliest noted time; equal times keep the text key that sorts first by character code.
 
 ```
 4b0e...-9a2c	2026-10-28T13:15:32.204Z	user:check worker status
