@@ -307,3 +307,19 @@ test('a refused write is retried by the next note without changing the earlier n
   expect(Object.keys(kept)).toEqual(['u-old', 'u-first', 'u-second'])
   expect(kept['u-first']).toEqual(parseFile(refused)['u-first'])
 })
+
+test('a note whose read was refused is kept and written by the next note once the read works', async ($, on) => {
+  let file = 'u-old\t2026-10-29T10:00:00.000Z\tuser:old\n'
+  let reads = 0
+  on('session.id', () => ({ value: 's-1' }))
+  on('fs.read', () => {
+    if (reads++ === 0) throw Object.assign(new Error('read refused'), { code: 'EIO' })
+    return { value: file }
+  })
+  on('fs.exists', () => ({ value: true }))
+  on('fs.write', (_, e) => { if (e.path.endsWith('.tsv')) file = e.text; return { value: undefined } })
+  await prompt($, 'u-first', 'first')
+  expect(Object.keys(parseFile(file))).toEqual(['u-old'])
+  await prompt($, 'u-second', 'second')
+  expect(Object.keys(parseFile(file))).toEqual(['u-old', 'u-first', 'u-second'])
+})

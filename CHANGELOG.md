@@ -8,10 +8,12 @@ The form is Keep a Changelog; versions follow SemVer.
 - When a notes-file read fails and the follow-up existence check also fails,
   leave the file alone instead of replacing it with only this window's notes.
   The kept row and its in-memory timestamp still work.
+- A note whose save was refused at the read is now kept and written with the
+  next note, as a note whose write was refused already was.
 
 ### Tests
 - Hook-path controls for a failed existence check, malformed TSV rows and a
-  refused write that the next note retries.
+  refused write that the next note retries, and a refused read the same way.
 
 ## 0.4.0 - 2026-11-18
 

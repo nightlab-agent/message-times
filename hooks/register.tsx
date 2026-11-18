@@ -57,7 +57,7 @@ const folderOf = async ($: EngineInterface, options: Options, start?: string) =>
 /** Whether the folder is the mod's own, the folder its .gitignore was last written in, the write in
  * flight (notes are written one after another, so an earlier note's write never lands last), and the
  * session's own file with the notes it holds. */
-type Done = { own: boolean; ignoredIn: string | null; last: Promise<void>; file: string | null; mine: Stamps }
+type Done = { own: boolean; ignoredIn: string | null; last: Promise<void>; file: string | null; mine: Stamps; waiting: Stamps }
 
 /** Adds notes to the session's and writes the file. Before the first write in a folder it writes
  * `<dir>/.gitignore` holding `*` (and again whenever it is gone), so git ignores the folder in every project with no step from the user:
@@ -70,6 +70,8 @@ function note($: EngineInterface, options: Options, notes: Stamps, done: Done) {
 
 async function write($: EngineInterface, options: Options, notes: Stamps, done: Done) {
   await update($, stamps, xs => trim({ ...xs, ...notes }))
+  // Notes not yet on disk wait here, so a refused read or write leaves them for the next write.
+  done.waiting = { ...done.waiting, ...notes }
   const folder = await folderOf($, options)
   // Written again whenever it is gone (git clean -fdX, or the user deleting the folder while a session
   // runs); a check that fails counts as gone, since writing it again costs one write.
@@ -99,9 +101,10 @@ async function write($: EngineInterface, options: Options, notes: Stamps, done: 
     // a session resumed after 50 others has its own file outside those read at start
     await update($, stamps, xs => trim(byTime({ ...disk, ...xs })))
   }
-  done.mine = trim(byTime({ ...disk, ...done.mine, ...notes }))
+  done.mine = trim(byTime({ ...disk, ...done.mine, ...done.waiting }))
   await update($, ownNotes, () => Object.keys(done.mine))
   await $.fs.write(`${folder}/${name}`, fileText(done.mine))
+  done.waiting = {}
 }
 
 /** What a drawn row shows: its time, and the day it opens when it is the first of a day in a
@@ -126,7 +129,7 @@ export const register: Register = (on, options) => {
   // Only a folder named .message-times is the mod's own; any other may hold the user's files (even be the
   // project itself, `.`), so no .gitignore is written there.
   const own = dirOf(options).replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) === '.message-times'
-  const done: Done = { own, ignoredIn: null, last: Promise.resolve(), file: null, mine: {} }
+  const done: Done = { own, ignoredIn: null, last: Promise.resolve(), file: null, mine: {}, waiting: {} }
 
   on('session.start', async ($, e, next) => {
     try {
