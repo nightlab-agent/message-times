@@ -14,9 +14,9 @@ export const world = (on: On, opts: { file?: string; readFails?: boolean; writeF
   const drawn: string[] = []
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: 's-1' }))
-  on('fs.list', () => ({ value: opts.file === undefined ? [] : [{ name: 'stamps.tsv', kind: 'file', size: 1, mtimeMs: 1, isLink: false }] }))
-  on('fs.read', () => {
-    if (opts.readFails || opts.file === undefined) throw Object.assign(new Error('no such file'), { code: 'ENOENT' })
+  on('fs.list', () => ({ value: opts.file === undefined ? [] : [{ name: 'stamps-s-1.tsv', kind: 'file', size: 1, mtimeMs: 1, isLink: false }] }))
+  on('fs.read', (_, e) => {
+    if (opts.readFails || opts.file === undefined || !e.path.endsWith('/stamps-s-1.tsv')) throw Object.assign(new Error('no such file'), { code: 'ENOENT' })
     return { value: opts.file }
   })
   on('fs.write', (_, e) => {

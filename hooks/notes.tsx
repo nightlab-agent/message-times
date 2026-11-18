@@ -102,10 +102,28 @@ export const byTime = (all: Stamps): Stamps =>
 /** How many notes files are read at start, the most recently written first. */
 export const FILES = 50
 
-/** A session's own file: `stamps-<session id>.tsv`. */
-export const fileOf = (sessionId: string) => `stamps-${sessionId.replace(/[^A-Za-z0-9_-]/g, '_')}.tsv`
+/** A writer's file; without a writer id, the older per-session file (read only). */
+export const fileOf = (sessionId: string, writer?: string) => `stamps-${sessionId.replace(/[^A-Za-z0-9_-]/g, '_')}${writer === undefined ? '' : `--${writer}`}.tsv`
 
-/** A notes file: a session's own, or the one `stamps.tsv` versions before 0.3.5 shared. */
+/** This session's older file or a file belonging to one of its activations. */
+export const isSessionNotes = (name: string, sessionId: string) => {
+  const old = fileOf(sessionId)
+  const prefix = `${old.slice(0, -4)}--`
+  return name === old || (name.startsWith(prefix) && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tsv$/.test(name.slice(prefix.length)))
+}
+
+/** Duplicate row ids keep the earliest observation, with the key breaking exact-time ties.
+ * Reading the same files in another order must give the same timestamps and text matches. */
+export const mergeNotes = (all: Stamps, incoming: Stamps): Stamps => {
+  const out = { ...all }
+  for (const [id, s] of Object.entries(incoming)) {
+    const old = out[id]
+    if (old === undefined || s.at < old.at || (s.at === old.at && s.key < old.key)) out[id] = s
+  }
+  return out
+}
+
+/** A writer's or older session file, or the `stamps.tsv` versions before 0.3.5 shared. */
 export const isNotes = (name: string) => name === 'stamps.tsv' || /^stamps-[A-Za-z0-9_-]+\.tsv$/.test(name)
 
 /** A note made by text alone (at `prompt.submit` or `turn.step`), not under the row's own id. */

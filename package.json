@@ -23,6 +23,7 @@
     "hooks/hooks.json",
     "types/",
     "CHANGELOG.md",
+    "docs/writers.md",
     "hooks/register.tsx",
     "hooks/notes.tsx"
   ]

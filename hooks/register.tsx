@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { OwnIds, Stamps } from '../types'
-import { byTime, fileOf, FILES, isNotes, keyOf, opensDay, parseFile, spansDays, stampFor, textsOf, timeOf, dayLabelOf, trim, fileText } from './notes'
+import { byTime, fileOf, FILES, KEEP, isNotes, isSessionNotes, mergeNotes, keyOf, opensDay, parseFile, spansDays, stampFor, textsOf, timeOf, dayLabelOf, trim, fileText } from './notes'
 
 // message-times: the time on each prompt and each reply in the main conversation
 // view (anthropics/claude-code#44763). The ctrl+o detail view has times of
@@ -56,8 +56,26 @@ const folderOf = async ($: EngineInterface, options: Options, start?: string) =>
 
 /** Whether the folder is the mod's own, the folder its .gitignore was last written in, the write in
  * flight (notes are written one after another, so an earlier note's write never lands last), and the
- * session's own file with the notes it holds. */
-type Done = { own: boolean; ignoredIn: string | null; last: Promise<void>; file: string | null; mine: Stamps; waiting: Stamps }
+ * activation's writer id and file with the notes it holds. */
+type Done = { own: boolean; writer: string; ignoredIn: string | null; last: Promise<void>; file: string | null; mine: Stamps; waiting: Stamps }
+
+/** Read history without ever copying it into another writer's file. Own-session history is read
+ * outside the startup cap too, so many newer sessions cannot hide a resumed session's old writers. */
+async function history($: EngineInterface, folder: string, sessionId?: string) {
+  const files = (await $.fs.list(folder))
+    .filter(f => f.kind === 'file' && (sessionId === undefined ? isNotes(f.name) : isSessionNotes(f.name, sessionId)))
+    .sort((a, b) => b.mtimeMs - a.mtimeMs || a.name.localeCompare(b.name))
+  const selected = sessionId === undefined ? files.slice(0, FILES) : files
+  let kept: Stamps = {}
+  for (const f of selected) {
+    try {
+      kept = mergeNotes(kept, parseFile(await $.fs.read(`${folder}/${f.name}`)))
+    } catch {
+      // a file that cannot be read adds nothing; the others still count
+    }
+  }
+  return trim(byTime(kept))
+}
 
 /** Adds notes to the session's and writes the file. Before the first write in a folder it writes
  * `<dir>/.gitignore` holding `*` (and again whenever it is gone), so git ignores the folder in every project with no step from the user:
@@ -69,9 +87,9 @@ function note($: EngineInterface, options: Options, notes: Stamps, done: Done) {
 }
 
 async function write($: EngineInterface, options: Options, notes: Stamps, done: Done) {
-  await update($, stamps, xs => trim({ ...xs, ...notes }))
+  await update($, stamps, xs => trim(byTime(mergeNotes(xs, notes))))
   // Notes not yet on disk wait here, so a refused read or write leaves them for the next write.
-  done.waiting = { ...done.waiting, ...notes }
+  done.waiting = mergeNotes(done.waiting, notes)
   const folder = await folderOf($, options)
   // Written again whenever it is gone (git clean -fdX, or the user deleting the folder while a session
   // runs); a check that fails counts as gone, since writing it again costs one write.
@@ -79,13 +97,11 @@ async function write($: EngineInterface, options: Options, notes: Stamps, done: 
     await $.fs.write(`${folder}/.gitignore`, '*\n')
     done.ignoredIn = folder
   }
-  // Each session writes a file of its own, so a second session in this project never writes over this
-  // one's notes, nor this one over its: both are read at the next start.
-  const name = fileOf(await $.session.id())
+  // Each activation owns its write target, including when two windows resume the same session.
+  const sessionId = await $.session.id()
+  const name = fileOf(sessionId, done.writer)
   const file = `${folder}/${name}`
-  // Two windows resuming one session share this file. Reading again keeps updates already on disk,
-  // but cannot protect one that races this write. This session's own notes are kept here as well,
-  // so a read that lags its last write loses none of those.
+  // Keep the read/refusal guard even for our own file: failure is not evidence of an empty file.
   let disk: Stamps = {}
   try {
     disk = parseFile(await $.fs.read(file))
@@ -98,11 +114,12 @@ async function write($: EngineInterface, options: Options, notes: Stamps, done: 
   if (done.file !== file) {
     done.file = file
     done.mine = {}
-    // a session resumed after 50 others has its own file outside those read at start
-    await update($, stamps, xs => trim(byTime({ ...disk, ...xs })))
+    const past = await history($, folder, sessionId).catch(() => ({} as Stamps))
+    await update($, stamps, xs => trim(byTime(mergeNotes(past, xs))))
+    await update($, ownNotes, () => Object.keys(past))
   }
-  done.mine = trim(byTime({ ...disk, ...done.mine, ...done.waiting }))
-  await update($, ownNotes, () => Object.keys(done.mine))
+  done.mine = trim(byTime(mergeNotes(mergeNotes(disk, done.mine), done.waiting)))
+  await update($, ownNotes, xs => [...new Set([...xs, ...Object.keys(done.mine)])].slice(-KEEP))
   await $.fs.write(`${folder}/${name}`, fileText(done.mine))
   done.waiting = {}
 }
@@ -129,33 +146,23 @@ export const register: Register = (on, options) => {
   // Only a folder named .message-times is the mod's own; any other may hold the user's files (even be the
   // project itself, `.`), so no .gitignore is written there.
   const own = dirOf(options).replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) === '.message-times'
-  const done: Done = { own, ignoredIn: null, last: Promise.resolve(), file: null, mine: {}, waiting: {} }
+  // Created at activation, never module load: two activations can share a loaded module.
+  const done: Done = { own, writer: crypto.randomUUID(), ignoredIn: null, last: Promise.resolve(), file: null, mine: {}, waiting: {} }
 
   on('session.start', async ($, e, next) => {
     try {
       const folder = await folderOf($, options, e.cwd)
-      const files = (await $.fs.list(folder))
-        .filter(f => f.kind === 'file' && isNotes(f.name))
-        .sort((a, b) => b.mtimeMs - a.mtimeMs)
-        .slice(0, FILES)
-        .reverse()
-      let kept: Stamps = {}
-      for (const f of files) {
-        try {
-          kept = { ...kept, ...parseFile(await $.fs.read(`${folder}/${f.name}`)) }
-        } catch {
-          // a file that cannot be read adds nothing; the others still count
-        }
-      }
-      await update($, stamps, xs => trim(byTime({ ...kept, ...xs })))
+      const kept = await history($, folder)
+      await update($, stamps, xs => trim(byTime(mergeNotes(kept, xs))))
     } catch {
       // no folder yet, or none readable: the notes start empty
     }
     const r = await next(e)
-    // the session's id is the engine's only once it has the session; a resumed one keeps its file
+    // The session id is available after next; all its activations contribute day-opening notes.
     try {
       const folder = await folderOf($, options, e.cwd)
-      const mine = parseFile(await $.fs.read(`${folder}/${fileOf(await $.session.id())}`))
+      const mine = await history($, folder, await $.session.id())
+      await update($, stamps, xs => trim(byTime(mergeNotes(mine, xs))))
       await update($, ownNotes, () => Object.keys(mine))
     } catch {
       // a new session has no file yet; its first note fills the list
@@ -175,6 +182,7 @@ export const register: Register = (on, options) => {
         await update($, ownNotes, () => [])
         done.file = null
         done.mine = {}
+        done.waiting = {}
       } catch {
         // the notes stay; a row drawn later may still find an old note
       }

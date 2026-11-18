@@ -9,6 +9,7 @@ cd "$(dirname "$0")/.."
 claude plugin validate .
 claude plugin test .
 sh tests/typecheck.sh
+sh tests/writers-probe.sh
 python3 -I tests/checklist.py
 python3 -I - <<'PY'
 import json, re, sys
@@ -21,4 +22,4 @@ if len(set(versions.values())) != 1:
     sys.exit(f"version strings differ: {versions}")
 print(f"version check: all four say {plugin}")
 PY
-echo "release check: validate, test, type check, checklist and version check passed"
+echo "release check: validate, test, type check, writer probe, checklist and version check passed"

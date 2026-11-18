@@ -1,9 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { FILES, parseFile, timeOf } from './register'
+import { FILES, isSessionNotes, parseFile, timeOf } from './register'
 
-// Each session writes a notes file of its own; these tests hold the project's folder in memory, shared
+// Each activation writes a notes file of its own; these tests hold the project's folder in memory, shared
 // by every session a test runs in turn, so two sessions, a resume, a /clear and the FILES cap are seen
 // on the files themselves.
 
@@ -17,6 +17,11 @@ const prompt = ($: $T, uuid: string, text: string) =>
 
 const drawUser = ($: $T, requestId: string, text: string) =>
   $.ui.render({ surface: 'terminal', component: 'UserMessage', requestId, props: { text, origin: { kind: 'composer' }, isExpanded: false } as never })
+
+const ownFile = (files: Map<string, string>, sessionId: string) =>
+  [...files.keys()].find(p => p.includes(`/stamps-${sessionId}--`))!
+const saved = (files: Map<string, string>, sessionId: string) =>
+  Object.assign({}, ...[...files].filter(([p]) => isSessionNotes(p.split('/').at(-1)!, sessionId)).map(([, text]) => parseFile(text)))
 
 const STAMP = /^\[\d\d:\d\d:\d\d\] /
 
@@ -65,8 +70,8 @@ test('two sessions in one project, B writes between A\'s read and write: neither
   // session B writes while A is between notes, the moment that lost notes before
   files.set('/work/.message-times/stamps-s-b.tsv', 'u-b1\t2026-10-29T10:01:00.000Z\tuser:from B\n')
   await prompt($, 'u-a2', 'from A again')
-  expect(Object.keys(parseFile(files.get('/work/.message-times/stamps-s-b.tsv')!))).toEqual(['u-b1'])
-  expect(Object.keys(parseFile(files.get('/work/.message-times/stamps-s-a.tsv')!))).toEqual(['u-a1', 'u-a2'])
+  expect(Object.keys(saved(files, 's-b'))).toEqual(['u-b1'])
+  expect(Object.keys(saved(files, 's-a'))).toEqual(['u-a1', 'u-a2'])
   // a third session starts and draws all three with their times
   session.id = 's-c'
   await start($)
@@ -84,7 +89,7 @@ test('comparison: a stamps.tsv left by an earlier version is read at start and n
   await drawUser($, 'u-9', 'deploy the fix')
   expect(drawn[0]).toBe(`[${timeOf('2026-10-27T13:15:32.000Z', new Date())}] deploy the fix`)
   expect(files.get('/work/.message-times/stamps.tsv')).toBe('u-9\t2026-10-27T13:15:32.000Z\tuser:deploy the fix\n')
-  expect(files.has('/work/.message-times/stamps-s-1.tsv')).toBe(true)
+  expect(ownFile(files, 's-1')).toBeDefined()
 })
 
 test('at start only the FILES most recently written notes files are read', async ($, on) => {
@@ -105,28 +110,35 @@ test('one session resumed in two windows: the other window writes the shared fil
   disk(on, files, { id: 's-a' })
   await start($)
   await prompt($, 'u-1', 'here')
-  files.set('/work/.message-times/stamps-s-a.tsv', files.get('/work/.message-times/stamps-s-a.tsv')! + 'u-x\t2026-10-30T00:00:00.000Z\tuser:there\n')
+  files.set('/work/.message-times/stamps-s-a.tsv', 'u-x\t2026-10-30T00:00:00.000Z\tuser:there\n')
   await prompt($, 'u-2', 'here again')
-  expect(Object.keys(parseFile(files.get('/work/.message-times/stamps-s-a.tsv')!)).sort()).toEqual(['u-1', 'u-2', 'u-x'])
+  expect(Object.keys(saved(files, 's-a')).sort()).toEqual(['u-1', 'u-2', 'u-x'])
 })
 
-// REPRODUCTION (kept for Dex, s867): the other window writes the shared file after this window read it
-// and before this window writes it back. Its note is gone from the file when this write lands, and stays
-// gone if that was the other window's last note. Fails on 0.4.0 by design: it is the case a fix must pass.
+// Retained after-read reproduction: the racing writer now owns a different file. Assert the
+// interleaving actually fired and check the union, then resume to prove both files are readable.
 test('one session resumed in two windows: the other window writes between this one\'s read and its write, and its note stays', async ($, on) => {
   const files = new Map<string, string>()
-  const shared = '/work/.message-times/stamps-s-a.tsv'
+  const session = { id: 's-a' }
+  let shared = ''
   let race = false
-  disk(on, files, { id: 's-a' }, path => {
+  const other = '/work/.message-times/stamps-s-a--00000000-0000-4000-8000-000000000001.tsv'
+  const drawn = disk(on, files, session, path => {
     if (!race || path !== shared) return
     race = false
-    files.set(shared, files.get(shared)! + 'u-x\t2026-10-30T00:00:00.000Z\tuser:there\n')
+    files.set(other, 'u-x\t2026-10-30T00:00:00.000Z\tuser:there\n')
   })
   await start($)
   await prompt($, 'u-1', 'here')
+  shared = ownFile(files, 's-a')
   race = true
   await prompt($, 'u-2', 'here again')
-  expect(Object.keys(parseFile(files.get(shared)!)).sort()).toEqual(['u-1', 'u-2', 'u-x'])
+  expect(race).toBe(false)
+  expect(Object.keys(saved(files, 's-a')).sort()).toEqual(['u-1', 'u-2', 'u-x'])
+  expect(Object.keys(parseFile(files.get(shared)!)).sort()).toEqual(['u-1', 'u-2'])
+  await start($)
+  await drawUser($, 'u-x', 'there')
+  expect(drawn.at(-1)).toContain(`[${timeOf('2026-10-30T00:00:00.000Z', new Date())}] there`)
 })
 
 test('/clear: a row of the new conversation saying what an old one said is drawn without the old time', async ($, on) => {
@@ -142,8 +154,8 @@ test('/clear: a row of the new conversation saying what an old one said is drawn
   await drawUser($, 'u-new', 'something new')
   expect(drawn[0]).toBe('yes')
   expect(drawn[1]).toMatch(STAMP)
-  expect(Object.keys(parseFile(files.get('/work/.message-times/stamps-s-b.tsv')!))).toEqual(['u-new'])
-  expect(Object.keys(parseFile(files.get('/work/.message-times/stamps-s-a.tsv')!))).toEqual(['u-old'])
+  expect(Object.keys(saved(files, 's-b'))).toEqual(['u-new'])
+  expect(Object.keys(saved(files, 's-a'))).toEqual(['u-old'])
 })
 
 test('comparison: a session that ends any other way keeps its notes', async ($, on) => {
@@ -173,4 +185,45 @@ test('comparison: with the folder left as it is, the .gitignore is still there a
   await prompt($, 'u-1', 'first')
   await prompt($, 'u-2', 'second')
   expect(files.get('/work/.message-times/.gitignore')).toBe('*\n')
+})
+
+test('a resumed session reads all its writers beyond the startup cap, keeps their day boundaries and never copies their history', async ($, on) => {
+  const folder = '/work/.message-times'
+  const legacy = `${folder}/stamps-s-a.tsv`
+  const writer = `${folder}/stamps-s-a--00000000-0000-4000-8000-000000000001.tsv`
+  const before = 'u-old\t2026-10-27T10:00:00.000Z\tuser:old\n'
+  const beforeWriter = 'u-yesterday\t2026-10-28T10:00:00.000Z\tuser:yesterday\n'
+  const files = new Map<string, string>([
+    [legacy, before], [writer, beforeWriter],
+    ...Array.from({ length: FILES }, (_, i) => [`${folder}/stamps-other-${i}.tsv`, `other-${i}\t2026-10-29T10:00:00.000Z\tuser:other ${i}\n`] as [string, string]),
+  ])
+  disk(on, files, { id: 's-a' })
+  await start($)
+  expect(JSON.stringify(await drawUser($, 'u-old', 'old'))).toContain('──')
+  expect(JSON.stringify(await drawUser($, 'u-yesterday', 'yesterday'))).toContain('──')
+  await prompt($, 'u-now', 'now')
+  const mine = [...files.keys()].find(p => p !== writer && p.includes('/stamps-s-a--'))!
+  expect(Object.keys(parseFile(files.get(mine)!))).toEqual(['u-now'])
+  expect(files.get(legacy)).toBe(before)
+  expect(files.get(writer)).toBe(beforeWriter)
+  expect(JSON.stringify(await drawUser($, 'u-now', 'now'))).toContain('──')
+})
+
+test('/clear discards refused notes instead of saving them into the next conversation', async ($, on) => {
+  const files = new Map<string, string>()
+  const session = { id: 's-a' }
+  let refuse = false
+  disk(on, files, session, () => {
+    if (refuse) throw new Error('read refused')
+  })
+  await start($)
+  await prompt($, 'u-saved', 'saved')
+  refuse = true
+  await prompt($, 'u-pending', 'pending')
+  expect(Object.keys(saved(files, 's-a'))).toEqual(['u-saved'])
+  await $.session.end({ reason: 'clear', sessionId: 's-a', resume: {} as never })
+  refuse = false
+  session.id = 's-b'
+  await prompt($, 'u-new', 'new')
+  expect(Object.keys(saved(files, 's-b'))).toEqual(['u-new'])
 })

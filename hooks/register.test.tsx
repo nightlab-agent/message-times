@@ -20,7 +20,7 @@ test('a prompt and a reply the session kept are drawn with the time, by id or by
   expect(drawn[0]).toEndWith('] check worker status')
   expect(drawn[1]).toMatch(STAMP)
   expect(drawn[1]).toEndWith('] Both workers are active.')
-  expect(writes.at(-1)!.path.endsWith('/.message-times/stamps-s-1.tsv')).toBe(true)
+  expect(writes.at(-1)!.path).toMatch(/\/\.message-times\/stamps-s-1--[0-9a-f-]+\.tsv$/)
   expect(Object.keys(parseFile(writes.at(-1)!.text))).toEqual(['u-1', 'a-1'])
 })
 
@@ -108,7 +108,8 @@ test('the dir option moves the file', { options: { dir: '/var/notes' } }, async 
   const { writes } = world(on)
   await start($)
   await prompt($, 'u-1', 'a')
-  expect(writes.map(w => w.path)).toEqual(['/var/notes/stamps-s-1.tsv'])
+  expect(writes.length).toBe(1)
+  expect(writes[0]!.path).toMatch(/^\/var\/notes\/stamps-s-1--[0-9a-f-]+\.tsv$/)
 })
 
 test('with dir set to the project itself, the project\'s own .gitignore is left alone', { options: { dir: '.' } }, async ($, on) => {
@@ -116,7 +117,7 @@ test('with dir set to the project itself, the project\'s own .gitignore is left 
   await start($)
   await prompt($, 'u-1', 'a')
   expect(writes.filter(w => w.path.endsWith('.gitignore')).length).toBe(0)
-  expect(writes.filter(w => w.path.endsWith('stamps-s-1.tsv')).length).toBe(1)
+  expect(writes.filter(w => w.path.endsWith('.tsv')).length).toBe(1)
 })
 
 test('comparison: an absolute folder named .message-times gets its .gitignore', { options: { dir: '/var/notes/.message-times/' } }, async ($, on) => {
@@ -149,7 +150,7 @@ test('before its first write the mod writes <dir>/.gitignore holding one line, *
   expect(writes[0]!.path.endsWith('/.message-times/.gitignore')).toBe(true)
   expect(writes[0]!.text).toBe('*\n')
   expect(writes.filter(w => w.path.endsWith('/.gitignore')).length).toBe(1)
-  expect(writes.filter(w => w.path.endsWith('/stamps-s-1.tsv')).length).toBe(2)
+  expect(writes.filter(w => w.path.endsWith('.tsv')).length).toBe(2)
 })
 
 test('a subagent\'s kept rows are not noted, so a main reply with the same text keeps its own time', async ($, on) => {
@@ -186,7 +187,7 @@ test('a notes file that is there but whose read is refused (EBUSY) is left alone
   await start($)
   refuse = true
   await prompt($, 'u-3', 'today')
-  expect(writes.filter(w => w.path.endsWith('stamps-s-1.tsv')).length).toBe(0)
+  expect(writes.filter(w => w.path.endsWith('.tsv')).length).toBe(0)
 })
 
 test('comparison: with no file yet, the first note writes the file', async ($, on) => {
@@ -204,7 +205,7 @@ test('comparison: with no file yet, the first note writes the file', async ($, o
   })
   await start($)
   await prompt($, 'u-3', 'today')
-  expect(writes.filter(w => w.path.endsWith('stamps-s-1.tsv')).at(-1)!.text).toContain('u-3\t')
+  expect(writes.filter(w => w.path.endsWith('.tsv')).at(-1)!.text).toContain('u-3\t')
 })
 
 test('one session, two notes at once, the first one\'s write answered late: the file still ends with both', async ($, on) => {
@@ -219,7 +220,7 @@ test('one session, two notes at once, the first one\'s write answered late: the 
   // The kit does not preserve the thrown hook's errno; confirm this fixture's missing-file read.
   on('fs.exists', () => ({ value: false }))
   on('fs.write', async (_, e) => {
-    if (e.path.endsWith('stamps-s-1.tsv') && first) {
+    if (e.path.endsWith('.tsv') && first) {
       first = false
       await new Promise<void>(r => setTimeout(() => r(), 50))
     }
@@ -228,7 +229,7 @@ test('one session, two notes at once, the first one\'s write answered late: the 
   })
   await start($)
   await Promise.all([prompt($, 'u-1', 'first'), prompt($, 'u-2', 'second')])
-  const last = writes.filter(w => w.path.endsWith('stamps-s-1.tsv')).at(-1)!.text
+  const last = writes.filter(w => w.path.endsWith('.tsv')).at(-1)!.text
   expect(last).toContain('u-1\t')
   expect(last).toContain('u-2\t')
 })

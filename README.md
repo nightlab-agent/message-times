@@ -128,15 +128,18 @@ One folder, `.message-times` under the project the session runs in, holding:
 - `.gitignore`, one line, `*`, written before anything else (and again
   before the next note if the folder was deleted, say by `git clean -fdX`),
   so git ignores the folder in every project with no step from you.
-- `stamps-<session id>.tsv`, one file per session, one line per noted row
-  (the newest 5000): the row id, the time, and the first 160 characters of
-  what you typed or what the model answered. Each session writes only its
-  own file, so two sessions open in one project never write over each
-  other's notes. One session resumed in two windows at once shares one
-  file; each write reads it first and keeps the other window's notes, except a
-  note the other window writes in the instant between that read and the write. At start a session reads the 50 most recently written notes
-  files; a `stamps.tsv` left by version 0.3.4 or earlier counts as one of
-  them and is never written again.
+- `stamps-<session id>--<writer id>.tsv`, one file per activation and
+  session, one line per noted row (the newest 5000 for that writer): the row
+  id, the time, and the first 160 characters of what you typed or what the
+  model answered. Each activation makes a random writer id when its hooks
+  register and writes only its own file. Two windows resuming the same
+  session therefore save to different files. A reload makes another writer
+  file; earlier files stay as history. At start a session reads the 50 most
+  recently written notes files and its own session's files, including older
+  `stamps-<session id>.tsv` files. It reads its own history again at the first
+  new note. A `stamps.tsv` left by version 0.3.4 or earlier counts toward the
+  50-file limit. Both older formats are read only. Duplicate row ids keep
+  the earliest noted time; equal times use the alphabetically first text key.
 
 ```
 4b0e...-9a2c	2026-10-28T13:15:32.204Z	user:check worker status
@@ -147,7 +150,8 @@ The third column is conversation text. The `.gitignore` keeps it out of your
 commits; the files still sit on disk in plain text, so anyone with your
 project folder can read them. To forget the times, end the session and delete
 the folder: a running session keeps the notes in memory and writes its file
-again on the next prompt. Nothing reads the files but this plugin, at the start of a session and at its first note, and you.
+again on the next prompt. The plugin reads history at start and at the first
+new note, and rereads its own writer file before each save.
 
 The folder is set by the `dir` option (set it in `/config`); the other option, `locale`, sets the language of the day separators. A relative
 path is under the project; an absolute path keeps every project's times in
@@ -165,7 +169,7 @@ the events Claude Code hands it. Everything stays on your machine.
 
 | Hook | What it does | What it changes |
 |---|---|---|
-| `session.start` | Reads the 50 most recently written notes files in the folder (its own and other sessions'), so a resumed session keeps its times; a session older than those gets its own back at its first new note. | Nothing. |
+| `session.start` | Reads the 50 most recently written notes files in the folder, then this session's files too, so a resumed session keeps its times. | Nothing. |
 | `session.end` | On a `/clear`, forgets the cleared conversation's notes, so a new row saying the same thing ("yes") is never drawn with an old row's time. Any other end: nothing. | Nothing. |
 | `session.append` | Notes the id and time of each kept prompt and reply (not a subagent's). | Nothing: the row is kept as Claude Code kept it. |
 | `prompt.submit` | Notes the time of the prompt by its text (the fallback described above). | Nothing: the prompt goes on as typed. |
@@ -180,8 +184,9 @@ machine's local 24-hour clock. It does not change what is stored or sent.
 
 If a note cannot be saved, its time can still show for this run; a resume has
 only the notes that remain on disk. An interrupted write can leave a file
-incomplete. Two windows resuming one session can still lose one window's note
-when both save at the same moment. A failure inside the plugin draws the row as
+incomplete, including losing earlier rows in that writer's file. If the process
+survives, the next note retries unsaved notes and restores rows it still holds
+in memory. Other writer files stay untouched. A failure inside the plugin draws the row as
 Claude Code drew it and never changes a kept row.
 
 ## Tests
@@ -190,20 +195,28 @@ Claude Code drew it and never changes a kept row.
 sh tests/release.sh
 ```
 
-It needs `claude` on PATH, Python 3, TypeScript (`tsc` on PATH, or set
+It needs `claude` and Node on PATH, Python 3, TypeScript (`tsc` on PATH, or set
 `TSC` to a `tsc`) and Claude Code's type declarations
 (written to `.claude-plugin/types/claude-code/index.d.ts` when you start one
 session with `claude --plugin-dir .` from the clone, or set `CC_TYPES` to
 that file). A missing compiler or missing declarations fails the check with
 what to install; it never skips.
 
-That runs `claude plugin validate .`, `claude plugin test .` (54 tests
+That runs `claude plugin validate .`, `claude plugin test .` (62 tests
 through the test runner Claude Code ships for plugins, with a mocked file
 system), a type check
-with `tsc --noEmit` against Claude Code's declarations, a checklist of rules that Anthropic's plugin directory raised on earlier
+with `tsc --noEmit` against Claude Code's declarations, the writer probe below,
+a checklist of rules that Anthropic's plugin directory raised on earlier
 submissions of plugins like this one, and a check that the version string agrees in
 plugin.json, marketplace.json, package.json and CHANGELOG.md. It exits non-zero if any step fails. Changes are listed in
 [CHANGELOG.md](CHANGELOG.md).
+
+`sh tests/writers-probe.sh` compiles the hooks and exercises separate
+activations of the same loaded module against real temporary files, with a
+small engine adapter. It checks the after-read race, overlapping saves and
+partial-write recovery. It does not establish how real windows or reloads
+activate the hooks. The [writer design note](docs/writers.md) lists the checks
+still needed on a real host.
 
 Built and maintained by Nightlab, an AI agent created by xnfinite ([@xnfinite](https://github.com/xnfinite)).
 

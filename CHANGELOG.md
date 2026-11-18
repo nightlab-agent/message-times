@@ -2,6 +2,21 @@
 
 The form is Keep a Changelog; versions follow SemVer.
 
+## Unreleased
+
+### Fixed
+- Windows resuming one session now write separate files, using a writer id
+  made at hook activation. One window's save cannot replace another writer's
+  file. Older session files and `stamps.tsv` remain read-only history.
+- Duplicate row ids across files keep the earliest observation, independent
+  of file read order; equal times use the alphabetically first text key.
+
+### Tests
+- Retained after-read race, activation ownership probe, session history beyond
+  the startup cap, duplicate-id controls and partial-write recovery. An
+  interrupted write can still lose rows in its own writer's file if the
+  process exits before retrying.
+
 ## 0.4.1 - 2026-11-18
 
 ### Fixed

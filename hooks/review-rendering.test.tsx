@@ -115,11 +115,11 @@ const append = ($: $T) => $.session.append({
   door: 'prompt', origin: { kind: 'composer' }, uuid: 'u-a',
 })
 
-// Skipped (the kit has no skip API): the pre-existing cross-window read/write race is outside this change (s853).
-if (false) test('review-existing-race: a second window writing after the read keeps its note', async ($, on) => {
+// A racing legacy writer must also be left alone.
+test('review-existing-race: a second window writing after the read keeps its note', async ($, on) => {
   const path = `${folder}/stamps-s-1.tsv`
   const { files } = world(on, twoDays, written => {
-    if (written === path) files.set(path, files.get(path)! + `u-b\t${secondAt}\tuser:from B\n`)
+    if (written.endsWith('.tsv')) files.set(path, files.get(path)! + `u-b\t${secondAt}\tuser:from B\n`)
   })
   await start($)
   await append($)
