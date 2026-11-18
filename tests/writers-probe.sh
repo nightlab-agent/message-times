@@ -5,9 +5,15 @@ set -eu
 cd "$(dirname "$0")/.."
 probe=$(mktemp -d /tmp/message-times-writers.XXXXXX)
 trap 'rm -rf "$probe"' EXIT HUP INT TERM
-types=${CC_TYPES:-.claude-plugin/types/claude-code/index.d.ts}
-[ -f "$types" ] || { echo 'writers probe: set CC_TYPES to the engine declarations'; exit 1; }
-compiler=${TSC:-tsc}
+# The same declarations and compiler tests/typecheck.sh finds.
+types="${CC_TYPES:-}"
+[ -n "$types" ] || { [ -f .claude-plugin/types/claude-code/index.d.ts ] && types=.claude-plugin/types/claude-code/index.d.ts; }
+[ -n "$types" ] || types=/nightlab/tools/cc-types/current/claude-code.d.ts
+[ -f "$types" ] || { echo "writers probe: FAIL, no engine types at $types (set CC_TYPES)"; exit 1; }
+compiler=${TSC:-}
+[ -n "$compiler" ] || compiler=/nightlab/tools/node_modules/.bin/tsc
+[ -x "$compiler" ] || compiler="$(command -v tsc || true)"
+[ -n "$compiler" ] || { echo 'writers probe: FAIL, no tsc (npm install typescript, or set TSC)'; exit 1; }
 extra=''
 major=$("$compiler" --version | sed -n 's/^Version \([0-9]*\).*/\1/p')
 if [ -f tsconfig.json ] && [ "${major:-0}" -ge 6 ]; then extra='--ignoreConfig'; fi
