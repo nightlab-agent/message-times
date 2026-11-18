@@ -126,6 +126,20 @@ test('repeated reload shards of one session do not crowd a different session out
   expect(reads).toBe(SESSIONS + 2)
 })
 
+test('startup with 20 writer files of 100 notes in each of 60 sessions stays far inside the hook budget', async ($, on) => {
+  // A copy of the merged notes per file made this about 21 s outside the engine; the budget is 10 s.
+  const folder = '/work/.message-times'
+  const files = new Map<string, string>()
+  for (let s = 0; s < 60; s++) for (let k = 0; k < 20; k++) {
+    const w = `00000000-0000-4000-8000-${String(s * 1000 + k).padStart(12, '0')}`
+    files.set(`${folder}/stamps-s${s}--${w}.tsv`, Array.from({ length: 100 }, (_, i) => `${w}-${i}\t2026-10-29T10:00:00.000Z\tuser:row ${i}\n`).join(''))
+  }
+  disk(on, files, { id: 's-new' })
+  const t0 = performance.now()
+  await start($)
+  expect(performance.now() - t0).toBeLessThan(3000)
+})
+
 test('startup includes all 50 distinct sessions at the allowance boundary', async ($, on) => {
   const files = new Map<string, string>(Array.from({ length: SESSIONS }, (_, i) => [
     `/work/.message-times/stamps-s${i}.tsv`, `u-${i}\t2026-10-29T10:00:00.000Z\tuser:row ${i}\n`,

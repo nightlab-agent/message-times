@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { OwnIds, Stamps } from '../types'
-import { byTime, fileOf, SESSIONS, sessionOfFile, KEEP, isNotes, isSessionNotes, mergeNotes, keyOf, opensDay, parseFile, spansDays, stampFor, textsOf, timeOf, dayLabelOf, trim, fileText } from './notes'
+import { byTime, fileOf, SESSIONS, sessionOfFile, KEEP, isNotes, isSessionNotes, mergeInto, mergeNotes, keyOf, opensDay, parseFile, spansDays, stampFor, textsOf, timeOf, dayLabelOf, trim, fileText } from './notes'
 
 // message-times: the time on each prompt and each reply in the main conversation
 // view (anthropics/claude-code#44763). The ctrl+o detail view has times of
@@ -74,10 +74,11 @@ async function history($: EngineInterface, folder: string, sessionId?: string) {
     sessions.add(session)
     return true
   }) : files
-  let kept: Stamps = {}
+  // One object for every file: a copy per file grew with the square of the files read, past the hook's budget.
+  const kept: Stamps = {}
   for (const f of selected) {
     try {
-      kept = mergeNotes(kept, parseFile(await $.fs.read(`${folder}/${f.name}`)))
+      mergeInto(kept, parseFile(await $.fs.read(`${folder}/${f.name}`)))
     } catch {
       // a file that cannot be read adds nothing; the others still count
     }

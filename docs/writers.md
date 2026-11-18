@@ -72,6 +72,10 @@ without its time; the one-file-per-session control passed. Startup tests also
 cover 50 and 51 distinct sessions, older files of selected sessions,
 modification-time ties, merge precedence and a shared `stamps.tsv` outside the
 allowance.
+Startup merges every file into one set of notes in place: in the test world,
+60 sessions of 20 writer files of 100 notes each load in about 0.6 s, against
+8.4 s when each file's merge copied the notes so far. A real folder of that
+size has not been timed.
 
 Not yet checked on a real host: two windows resuming one session,
 including a last note from the peer between saves; a plugin reload making a

@@ -119,8 +119,10 @@ export const isSessionNotes = (name: string, sessionId: string) => {
 
 /** Duplicate row ids keep the earliest observation, with the key breaking exact-time ties.
  * Reading the same files in another order must give the same timestamps and text matches. */
-export const mergeNotes = (all: Stamps, incoming: Stamps): Stamps => {
-  const out = { ...all }
+export const mergeNotes = (all: Stamps, incoming: Stamps): Stamps => mergeInto({ ...all }, incoming)
+
+/** mergeNotes into `out` itself, with no copy: reading many files at start stays linear in their notes. */
+export const mergeInto = (out: Stamps, incoming: Stamps): Stamps => {
   for (const [id, s] of Object.entries(incoming)) {
     const old = out[id]
     if (old === undefined || s.at < old.at || (s.at === old.at && s.key < old.key)) out[id] = s
