@@ -57,5 +57,9 @@ confirm a new writer file with the earlier times intact; and resume history
 from both `stamps.tsv` and an older `stamps-<session id>.tsv`, including day
 separators where session ownership is known. These were not checked in real
 windows here. Interrupted native writes, engine timeouts and cross-platform
-filesystem behavior were not exercised here. Version numbers remain 0.4.1;
-the changelog describes this patch under Unreleased.
+filesystem behavior were not exercised here.
+
+One of these was then checked in a real Claude Code window (2.1.312): a
+prompt, a resume of the same session, another prompt. After the resume the
+first rows kept their times, and the folder held two writer files for the
+session. Two windows open at once and older history were not.

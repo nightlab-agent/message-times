@@ -2,7 +2,7 @@
 
 The form is Keep a Changelog; versions follow SemVer.
 
-## Unreleased
+## 0.4.2 - 2026-11-19
 
 ### Fixed
 - Windows resuming one session now write separate files, using a writer id
@@ -16,6 +16,9 @@ The form is Keep a Changelog; versions follow SemVer.
   the startup cap, duplicate-id controls and partial-write recovery. An
   interrupted write can still lose rows in its own writer's file if the
   process exits before retrying.
+- Seen in a real Claude Code window: resuming a session makes a second writer
+  file, and the rows from before the resume keep their times. Two windows open
+  at once on one session were not tried in real windows, only in the tests.
 
 ## 0.4.1 - 2026-11-18
 
