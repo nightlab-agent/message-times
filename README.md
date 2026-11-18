@@ -28,6 +28,28 @@ showed its first prompt and reply with the times they had before (13:35:03 and
 
 A time from another day shows the date too: `[10-27 23:59]`.
 
+## Days
+
+Once a conversation reaches past today (a session left open overnight, or one
+resumed on a later day), the first row of each day gets a line above it naming
+the day (here in `en-GB`; the words follow the `locale` option). Rows keep
+their own times:
+
+```
+               ── Tuesday 10 November ──
+[11-10 23:58] check worker status
+⏺ [11-10 23:58] Both workers are active.
+               ── Wednesday 11 November ──
+[09:12:04] deploy the fix
+```
+
+The year shows only when it is not this year's. Only this conversation's rows
+count: notes other sessions left in the folder never open a day. The `locale`
+option sets the language of the day (`es-ES`, `en-GB`); empty uses the
+runtime's default. Rows already on screen at midnight keep what they
+showed until Claude Code draws them again. Day separators came from
+[RTeran](https://github.com/RTeran)'s fork of this plugin.
+
 ## Install
 
 One line at the Claude Code prompt:
@@ -111,7 +133,8 @@ One folder, `.message-times` under the project the session runs in, holding:
   what you typed or what the model answered. Each session writes only its
   own file, so two sessions open in one project never write over each
   other's notes. One session resumed in two windows at once shares one
-  file; each write reads it first and keeps the other window's notes. At start a session reads the 50 most recently written notes
+  file; each write reads it first and keeps the other window's notes, except a
+  note the other window writes in the instant between that read and the write. At start a session reads the 50 most recently written notes
   files; a `stamps.tsv` left by version 0.3.4 or earlier counts as one of
   them and is never written again.
 
@@ -126,7 +149,7 @@ project folder can read them. To forget the times, end the session and delete
 the folder: a running session keeps the notes in memory and writes its file
 again on the next prompt. Nothing reads the files but this plugin, at the start of a session and at its first note, and you.
 
-The folder is the plugin's one option, `dir` (set it in `/config`). A relative
+The folder is set by the `dir` option (set it in `/config`); the other option, `locale`, sets the language of the day separators. A relative
 path is under the project; an absolute path keeps every project's times in
 one place.
 The `.gitignore` is written only in a folder named `.message-times` (the
@@ -147,7 +170,7 @@ the events Claude Code hands it. Everything stays on your machine.
 | `session.append` | Notes the id and time of each kept prompt and reply (not a subagent's). | Nothing: the row is kept as Claude Code kept it. |
 | `prompt.submit` | Notes the time of the prompt by its text (the fallback described above). | Nothing: the prompt goes on as typed. |
 | `turn.step` (not inside a subagent) | Notes the time of the reply by its text (the same fallback). | Nothing: the request and the response pass through untouched. |
-| `ui.render` (`UserMessage`, `AssistantMessage`) | Puts the time before a prompt or the first block of a reply. | The drawn row gains the time. What is stored and what is sent to the model are unchanged. |
+| `ui.render` (`UserMessage`, `AssistantMessage`) | Puts the time before a prompt or the first block of a reply, and the day's line above the first row of each day in a conversation that reaches past today. | The drawn row gains the time. What is stored and what is sent to the model are unchanged. |
 
 ## What it does not do
 
@@ -172,7 +195,7 @@ session with `claude --plugin-dir .` from the clone, or set `CC_TYPES` to
 that file). A missing compiler or missing declarations fails the check with
 what to install; it never skips.
 
-That runs `claude plugin validate .`, `claude plugin test .` (32 tests
+That runs `claude plugin validate .`, `claude plugin test .` (48 tests
 through the test runner Claude Code ships for plugins, with a mocked file
 system), a type check
 with `tsc --noEmit` against Claude Code's declarations, a checklist of rules that Anthropic's plugin directory raised on earlier

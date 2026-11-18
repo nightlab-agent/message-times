@@ -2,6 +2,22 @@
 
 The form is Keep a Changelog; versions follow SemVer.
 
+## 0.4.0 - 2026-11-18
+
+### Added
+- Day separators, from [RTeran](https://github.com/RTeran)'s fork: in a conversation that reaches past
+  today (left open overnight, or resumed on a later day), the first row of each day gets a line above it
+  naming the day (`── Tuesday 10 November ──`). Rows already on screen at midnight change only when
+  Claude Code draws them again. Each row keeps its own time as before, with the date on
+  rows from another day. A conversation held within today looks as it did. Only this conversation's
+  notes open a day; other sessions' notes in the folder do not, and two rows that say the same thing
+  ("yes") open at most one day between them.
+- `locale` option: the language the day is written in (`es-ES`, `en-GB`); empty uses the runtime's default.
+
+### Changed
+- The README no longer says a window resumed in two places always keeps the other window's notes: a
+  note the other window writes in the instant between this one's read and write can be lost.
+
 ## 0.3.8 - 2026-11-12
 
 ### Fixed

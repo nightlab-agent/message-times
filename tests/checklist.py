@@ -77,6 +77,16 @@ if pkg_path.is_file():
           'package.json repository is the plugin\'s own GitHub repo', f'{url} (plugin.json: {want})')
     missing = [f for f in pkg.get('files', []) if not (ROOT / f.rstrip('/')).exists()]
     check(not missing, 'every package.json files entry exists', ', '.join(missing))
+    # a module the shipped hooks import by a relative path ships too, or the installed plugin cannot load
+    shipped = {f.rstrip('/') for f in pkg.get('files', [])}
+    unshipped = []
+    for f in sorted(shipped):
+        if f.endswith(('.tsx', '.ts')) and (ROOT / f).is_file():
+            for dep in sorted(set(re.findall(r"from '(\./[^']+)'", (ROOT / f).read_text(encoding='utf-8')))):
+                rel = (pathlib.PurePosixPath(f).parent / dep[2:]).as_posix()
+                if not any(rel + ext in shipped or any((rel + ext).startswith(s + '/') for s in shipped) for ext in ('.tsx', '.ts', '')):
+                    unshipped.append(f'{f} imports {dep}')
+    check(not unshipped, 'every module a shipped hook imports is in package.json files', ', '.join(unshipped))
     check(not pkg.get('private'), 'package.json is not private')
     check('publishConfig' not in pkg, 'package.json has no publishConfig',
           'a release service may refuse it (it can redirect where a package goes); pass --access public on the first release instead')

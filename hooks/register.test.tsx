@@ -1,82 +1,13 @@
 import { expect, test } from 'claude-code/testing'
-import type { TestBody } from 'claude-code/testing'
 
-import { byText, fileText, KEEP, keyOf, parseFile, stampFor, timeOf, trim } from './register'
+import { dayLabelOf, fileText, KEEP, keyOf, parseFile, stampFor, timeOf, trim } from './register'
+import { drawReply, drawUser, engine, prompt, reply, STAMP, start, step, submit, world } from './world.fixture'
 
-// Each test stands for the engine beneath the plugin: it answers
-// `session.start`, `$.fs.read` and `$.fs.write`, keeps the rows
-// the session appends, and draws a message row by handing back the text the
-// plugin passed down. Nothing touches the real file system.
-
-type On = Parameters<TestBody>[1]
 // the test runtime has timers; the declarations the mod builds against do not name them
 declare const setTimeout: (f: () => void, ms: number) => unknown
-type $T = Parameters<TestBody>[0]
 
-const world = (on: On, opts: { file?: string; readFails?: boolean; writeFails?: boolean} = {}) => {
-  const writes: { path: string; text: string }[] = []
-  const drawn: string[] = []
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.id', () => ({ value: 's-1' }))
-  on('fs.list', () => ({ value: opts.file === undefined ? [] : [{ name: 'stamps.tsv', kind: 'file', size: 1, mtimeMs: 1, isLink: false }] }))
-  on('fs.read', () => {
-    if (opts.readFails || opts.file === undefined) throw Object.assign(new Error('no such file'), { code: 'ENOENT' })
-    return { value: opts.file }
-  })
-  on('fs.write', (_, e) => {
-    if (opts.writeFails) throw new Error('read-only file system')
-    writes.push({ path: e.path, text: e.text })
-    return { value: undefined }
-  })
-  // the notes file reads as missing here (fs.read above), so only a written .gitignore is there
-  on('fs.exists', (_, e) => ({ value: e.path.endsWith('/.gitignore') && writes.some(w => w.path === e.path) }))
-  on('ui.render', ($, e) => {
-    const text = String((e.props as { text?: unknown }).text)
-    drawn.push(text)
-    const { Text } = $.ui.resolve(e)
-    return <Text>{text}</Text>
-  })
-  return { writes, drawn }
-}
+// Each test stands for the engine beneath the plugin (world.fixture.tsx).
 
-const start = ($: $T) => $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-
-const prompt = ($: $T, uuid: string, text: string) =>
-  $.session.append({ message: { type: 'user', role: 'user', content: [{ type: 'text', text }] }, door: 'prompt', origin: { kind: 'composer' }, uuid })
-
-const reply = ($: $T, uuid: string, ...texts: string[]) =>
-  $.session.append({
-    message: { type: 'assistant', role: 'assistant', content: texts.map(text => ({ type: 'text' as const, text })) },
-    door: 'response',
-    origin: { kind: 'model', model: 'claude-test' },
-    uuid,
-  })
-
-const drawUser = ($: $T, requestId: string, text: string, extra: Record<string, unknown> = {}) =>
-  $.ui.render({ surface: 'terminal', component: 'UserMessage', requestId, props: { text, origin: { kind: 'composer' }, isExpanded: false, ...extra } as never })
-
-const drawReply = ($: $T, requestId: string, text: string, extra: Record<string, unknown> = {}) =>
-  $.ui.render({ surface: 'terminal', component: 'AssistantMessage', requestId, props: { text, isFirstOfReply: true, ...extra } as never })
-
-const STAMP = /^\[\d\d:\d\d:\d\d\] /
-
-const submit = ($: $T, text: string, extra: Record<string, unknown> = {}) => $.prompt.submit({ text, ...extra } as never)
-
-const step = async ($: $T, turnId: string, index: number, extra: Record<string, unknown> = {}) => {
-  const s = $.turn.step({ turnId, index, model: 'claude-test', messageCount: 1, ...extra } as never)
-  for await (const _ of s) {
-    // the chunks are the engine's; only the result is read
-  }
-  return s.result
-}
-
-// What the engine beneath answers when asked: the prompt as typed, and a response with one text.
-const engine = (on: On, answer: string) => {
-  on('prompt.submit', (_, e) => ({ text: e.text }))
-  on('turn.step', async function* (_, e) {
-    return { turnId: e.turnId, index: e.index, answer, toolUses: [], stopReason: 'end_turn', usage: null } as never
-  })
-}
 
 test('a prompt and a reply the session kept are drawn with the time, by id or by their text', async ($, on) => {
   const { writes, drawn } = world(on)
@@ -125,8 +56,9 @@ test('a resumed session reads the times from the file', async ($, on) => {
   const file = 'u-9\t2026-10-27T13:15:32.000Z\tuser:deploy the fix\n'
   const { drawn } = world(on, { file })
   await start($)
-  await drawUser($, 'u-9', 'deploy the fix')
+  const tree = await drawUser($, 'u-9', 'deploy the fix')
   expect(drawn[0]).toBe(`[${timeOf('2026-10-27T13:15:32.000Z', new Date())}] deploy the fix`)
+  expect(JSON.stringify(tree)).toContain(`── ${dayLabelOf('2026-10-27T13:15:32.000Z', new Date())} ──`)
 })
 
 test('a row with no note, or one of two rows with the same text and other ids, is drawn without a time', async ($, on) => {
@@ -218,70 +150,6 @@ test('before its first write the mod writes <dir>/.gitignore holding one line, *
   expect(writes[0]!.text).toBe('*\n')
   expect(writes.filter(w => w.path.endsWith('/.gitignore')).length).toBe(1)
   expect(writes.filter(w => w.path.endsWith('/stamps-s-1.tsv')).length).toBe(2)
-})
-
-test('"yes" kept twice under two ids 30 seconds apart: a row not under either id gets no time; each own row keeps its own', async ($, on) => {
-  const earlier = new Date(Date.now() - 30_000).toISOString()
-  const { drawn } = world(on, { file: `u-1\t${earlier}\t${keyOf('user', 'yes')}\n` })
-  await start($)
-  await prompt($, 'u-2', 'yes')
-  await drawUser($, 'r-unknown', 'yes')
-  await drawUser($, 'u-1', 'yes')
-  await drawUser($, 'u-2', 'yes')
-  expect(drawn[0]).toBe('yes')
-  expect(drawn[1]).toBe(`[${timeOf(earlier, new Date())}] yes`)
-  expect(drawn[2]).toMatch(STAMP)
-})
-
-test('control: one row noted by its text at submit and under its id a second later is one row, and a row drawn under another id gets its time', async ($, on) => {
-  const earlier = new Date(Date.now() - 1_000).toISOString()
-  const { drawn } = world(on, { file: `prompt:${earlier}\t${earlier}\t${keyOf('user', 'yes')}\n` })
-  await start($)
-  await prompt($, 'u-1', 'yes')
-  await drawUser($, 'r-unknown', 'yes')
-  expect(drawn[0]).toBe(`[${timeOf(earlier, new Date())}] yes`)
-})
-
-test('"yes" noted by text alone 30 seconds ago (its keep passed by) and "yes" kept now under an id are two rows: an unrecognized row gets no time', async ($, on) => {
-  const earlier = new Date(Date.now() - 30_000).toISOString()
-  const { drawn } = world(on, { file: `prompt:${earlier}\t${earlier}\t${keyOf('user', 'yes')}\n` })
-  engine(on, '')
-  await start($)
-  await submit($, 'yes')
-  await prompt($, 'u-2', 'yes')
-  await drawUser($, 'r-unknown', 'yes')
-  await drawUser($, 'u-2', 'yes')
-  expect(drawn[0]).toBe('yes')
-  expect(drawn[1]).toMatch(STAMP)
-})
-
-test('stampFor: two row ids or two submit notes refuse, however close; one row id with text notes answers; text notes alone answer; byText names the text-only ids', () => {
-  const at = (s: number) => new Date(Date.UTC(2026, 9, 29, 9, 0, s)).toISOString()
-  const key = 'user:yes'
-  expect(stampFor({ 'u-1': { at: at(0), key }, 'u-2': { at: at(30), key } }, 'r', key)).toBe('')
-  expect(stampFor({ 'u-1': { at: at(0), key }, 'u-2': { at: at(1), key } }, 'r', key)).toBe('')
-  expect(stampFor({ 'u-1': { at: at(0), key }, 'prompt:x': { at: at(1), key }, 'u-2': { at: at(30), key } }, 'r', key)).toBe('')
-  expect(stampFor({ 'prompt:x': { at: at(0), key }, 'u-1': { at: at(3), key } }, 'r', key)).toBe(at(0))
-  expect(stampFor({ 'prompt:x': { at: at(0), key }, 'u-1': { at: at(30), key } }, 'r', key)).toBe('')
-  expect(stampFor({ 'prompt:x': { at: at(0), key }, 'step:t:0': { at: at(5), key } }, 'r', key)).toBe(at(0))
-  expect(stampFor({ 'prompt:x': { at: at(0), key }, 'prompt:y': { at: at(30), key } }, 'r', key)).toBe('')
-  expect(stampFor({ 'prompt:x': { at: at(0), key }, 'prompt:y': { at: at(8), key } }, 'r', key)).toBe('')
-  expect(stampFor({ 'step:t:0': { at: at(0), key: 'assistant:Done.' }, 'step:u:0': { at: at(4), key: 'assistant:Done.' } }, 'r', 'assistant:Done.')).toBe('')
-  expect(stampFor({ 'step:t:0': { at: at(0), key: 'assistant:Done.' }, 'a-1': { at: at(1), key: 'assistant:Done.' } }, 'r', 'assistant:Done.')).toBe(at(0))
-  expect(stampFor({ 'a-1': { at: at(0), key: 'assistant:same' }, 'a-1:1': { at: at(0), key: 'assistant:same' } }, 'r', 'assistant:same')).toBe(at(0))
-  expect(byText('prompt:2026')).toBe(true)
-  expect(byText('step:t-1:0')).toBe(true)
-  expect(byText('u-1')).toBe(false)
-})
-
-test('"yes" sent twice 8 seconds apart with both keeps passed by: two rows noted by text alone, and an unrecognized row gets no time', async ($, on) => {
-  const earlier = new Date(Date.now() - 8_000).toISOString()
-  const { drawn } = world(on, { file: `prompt:${earlier}\t${earlier}\t${keyOf('user', 'yes')}\n` })
-  engine(on, '')
-  await start($)
-  await submit($, 'yes')
-  await drawUser($, 'r-unknown', 'yes')
-  expect(drawn[0]).toBe('yes')
 })
 
 test('a subagent\'s kept rows are not noted, so a main reply with the same text keeps its own time', async ($, on) => {
