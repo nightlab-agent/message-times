@@ -2,7 +2,7 @@
 
 The form is Keep a Changelog; versions follow SemVer.
 
-## Unreleased
+## 0.4.1 - 2026-11-18
 
 ### Fixed
 - When a notes-file read fails and the follow-up existence check also fails,
