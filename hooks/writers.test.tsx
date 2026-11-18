@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { fileOf, isSessionNotes, mergeNotes, parseFile } from './register'
+import { fileOf, isSessionNotes, mergeNotes, parseFile, sessionOfFile } from './register'
 import { prompt, start } from './world.fixture'
 
 test('writer filenames separate sanitized session names and writer identity', () => {
@@ -16,6 +16,15 @@ test('session history includes its old file and its writers, excluding similar s
   expect(isSessionNotes(fileOf('s-a-extra', id), 's-a')).toBe(false)
   expect(isSessionNotes(fileOf('s-a', id), 's')).toBe(false)
   expect(isSessionNotes('stamps.tsv', 's-a')).toBe(false)
+})
+
+test('startup session identity strips only writer UUIDs and leaves shared legacy history unassigned', () => {
+  const id = '00000000-0000-4000-8000-000000000001'
+  expect(sessionOfFile(fileOf('s-a', id))).toBe('s-a')
+  expect(sessionOfFile(fileOf('s-a'))).toBe('s-a')
+  expect(sessionOfFile(fileOf('s-a--old'))).toBe('s-a--old')
+  expect(sessionOfFile(fileOf('s-a--old', id))).toBe('s-a--old')
+  expect(sessionOfFile('stamps.tsv')).toBe(null)
 })
 
 test('duplicate ids keep the earliest observation in either file order; equal times use the key', () => {

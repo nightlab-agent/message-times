@@ -10,6 +10,11 @@ The form is Keep a Changelog; versions follow SemVer.
   overwrite the other's (shown in the tests, not yet in two real windows). Older session files and `stamps.tsv` remain read-only history.
 - Duplicate row ids across files keep the earliest observation, independent
   of file read order; equal times keep the text key that sorts first by character code.
+- Startup's history allowance counts 50 distinct sessions and reads all their
+  files, so many writer files of one session no longer crowd another session
+  out. The current session is still read beyond the allowance. A shared
+  `stamps.tsv` has no session ids and is read separately. This can mean more
+  than 50 file reads.
 
 ### Tests
 - New tests cover: a second window saving between this window's read and
@@ -21,6 +26,8 @@ The form is Keep a Changelog; versions follow SemVer.
 - Seen in a real Claude Code window: resuming a session makes a second writer
   file, and the rows from before the resume keep their times. Two windows open
   at once on one session were not tried in real windows, only in the tests.
+- Startup controls for 50 and 51 sessions, repeated reload shards, older
+  selected-session files, filename tie ordering and shared legacy history.
 
 ## 0.4.1 - 2026-11-18
 

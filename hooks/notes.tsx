@@ -99,11 +99,16 @@ export const parseFile = (text: string): Stamps => {
 export const byTime = (all: Stamps): Stamps =>
   Object.fromEntries(Object.entries(all).sort(([, a], [, b]) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)))
 
-/** How many notes files are read at start, the most recently written first. */
-export const FILES = 50
+/** How many distinct sessions supply startup history, most recently written first. */
+export const SESSIONS = 50
 
 /** A writer's file; without a writer id, the older per-session file (read only). */
 export const fileOf = (sessionId: string, writer?: string) => `stamps-${sessionId.replace(/[^A-Za-z0-9_-]/g, '_')}${writer === undefined ? '' : `--${writer}`}.tsv`
+
+/** Session part of a notes filename; the original shared file has no session identity.
+ * Only an exact writer UUID suffix is removed; older session names can contain double hyphens. */
+export const sessionOfFile = (name: string) => name === 'stamps.tsv' ? null :
+  name.slice(7, -4).replace(/--[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, '')
 
 /** This session's older file or a file belonging to one of its activations. */
 export const isSessionNotes = (name: string, sessionId: string) => {

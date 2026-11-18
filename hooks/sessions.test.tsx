@@ -1,10 +1,10 @@
 import { expect, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
-import { FILES, isSessionNotes, parseFile, timeOf } from './register'
+import { SESSIONS, isSessionNotes, parseFile, timeOf } from './register'
 
 // Each activation writes a notes file of its own; these tests hold the project's folder in memory, shared
-// by every session a test runs in turn, so two sessions, a resume, a /clear and the FILES cap are seen
+// by every session a test runs in turn, so two sessions, a resume, a /clear and the SESSIONS cap are seen
 // on the files themselves.
 
 type On = Parameters<TestBody>[1]
@@ -26,7 +26,7 @@ const saved = (files: Map<string, string>, sessionId: string) =>
 const STAMP = /^\[\d\d:\d\d:\d\d\] /
 
 // A folder held in memory, shared by every session the test runs in turn.
-const disk = (on: On, files: Map<string, string>, session: { id: string }, afterRead?: (path: string) => void) => {
+const disk = (on: On, files: Map<string, string>, session: { id: string }, afterRead?: (path: string) => void, mtimeMs?: number) => {
   // a file already there counts as written in the order the map holds it, oldest first
   let tick = 0
   const mtimes = new Map<string, number>([...files.keys()].map(f => [f, ++tick]))
@@ -37,7 +37,7 @@ const disk = (on: On, files: Map<string, string>, session: { id: string }, after
   on('fs.list', (_, e) => {
     const dir = String((e as { path?: unknown }).path ?? '')
     const names = [...files.keys()].filter(f => f.startsWith(`${dir}/`)).map(f => f.slice(dir.length + 1)).filter(n => !n.includes('/'))
-    return { value: names.map(name => ({ name, kind: 'file', size: 1, mtimeMs: mtimes.get(`${dir}/${name}`) ?? 0, isLink: false })) }
+    return { value: names.map(name => ({ name, kind: 'file', size: 1, mtimeMs: mtimeMs ?? mtimes.get(`${dir}/${name}`) ?? 0, isLink: false })) }
   })
   on('fs.read', (_, e) => {
     const text = files.get(e.path)
@@ -92,10 +92,10 @@ test('comparison: a stamps.tsv left by an earlier version is read at start and n
   expect(ownFile(files, 's-1')).toBeDefined()
 })
 
-test('at start only the FILES most recently written notes files are read', async ($, on) => {
-  // the first session's file is the oldest of FILES + 1
+test('comparison: with one shard per session, startup reads the newest 50 of 51 sessions', async ($, on) => {
+  // the first session's file is the oldest of SESSIONS + 1
   const files = new Map<string, string>(
-    Array.from({ length: FILES + 1 }, (_, i) => [`/work/.message-times/stamps-s${i}.tsv`, `u-${i}\t2026-10-29T10:00:00.000Z\tuser:row ${i}\n`] as [string, string]),
+    Array.from({ length: SESSIONS + 1 }, (_, i) => [`/work/.message-times/stamps-s${i}.tsv`, `u-${i}\t2026-10-29T10:00:00.000Z\tuser:row ${i}\n`] as [string, string]),
   )
   const drawn = disk(on, files, { id: 's-new' })
   await start($)
@@ -103,6 +103,95 @@ test('at start only the FILES most recently written notes files are read', async
   await drawUser($, 'u-1', 'row 1')
   expect(drawn[0]).toBe('row 0')
   expect(drawn[1]).toBe(`[${timeOf('2026-10-29T10:00:00.000Z', new Date())}] row 1`)
+})
+
+test('repeated reload shards of one session do not crowd a different session out of startup history', async ($, on) => {
+  const folder = '/work/.message-times'
+  const files = new Map<string, string>([
+    [`${folder}/stamps-other.tsv`, 'u-other\t2026-10-29T10:00:00.000Z\tuser:other\n'],
+    ...Array.from({ length: SESSIONS + 1 }, (_, i) => [
+      `${folder}/stamps-reloaded--00000000-0000-4000-8000-${String(i).padStart(12, '0')}.tsv`,
+      `u-${i}\t2026-10-29T10:00:00.000Z\tuser:reload ${i}\n`,
+    ] as [string, string]),
+  ])
+  let reads = 0
+  const drawn = disk(on, files, { id: 's-new' }, () => { reads++ })
+  await start($)
+  await drawUser($, 'u-other', 'other')
+  await drawUser($, 'u-0', 'reload 0')
+  await drawUser($, `u-${SESSIONS}`, `reload ${SESSIONS}`)
+  expect(drawn[0]).toBe(`[${timeOf('2026-10-29T10:00:00.000Z', new Date())}] other`)
+  expect(drawn[1]).toBe(`[${timeOf('2026-10-29T10:00:00.000Z', new Date())}] reload 0`)
+  expect(drawn[2]).toBe(`[${timeOf('2026-10-29T10:00:00.000Z', new Date())}] reload ${SESSIONS}`)
+  expect(reads).toBe(SESSIONS + 2)
+})
+
+test('startup includes all 50 distinct sessions at the allowance boundary', async ($, on) => {
+  const files = new Map<string, string>(Array.from({ length: SESSIONS }, (_, i) => [
+    `/work/.message-times/stamps-s${i}.tsv`, `u-${i}\t2026-10-29T10:00:00.000Z\tuser:row ${i}\n`,
+  ]))
+  let reads = 0
+  const drawn = disk(on, files, { id: 's-new' }, () => { reads++ })
+  await start($)
+  await drawUser($, 'u-0', 'row 0')
+  await drawUser($, 'u-49', 'row 49')
+  expect(drawn[0]).toBe(`[${timeOf('2026-10-29T10:00:00.000Z', new Date())}] row 0`)
+  expect(drawn[1]).toBe(`[${timeOf('2026-10-29T10:00:00.000Z', new Date())}] row 49`)
+  expect(reads).toBe(50)
+})
+
+test('a selected session loads older writer and legacy shards beyond the boundary, preserving merge precedence', async ($, on) => {
+  const folder = '/work/.message-times'
+  const files = new Map<string, string>([
+    [`${folder}/stamps-selected.tsv`, 'u-legacy\t2026-10-28T10:00:00.000Z\tuser:legacy\n'],
+    [`${folder}/stamps-selected--00000000-0000-4000-8000-000000000001.tsv`, 'u-same\t2026-10-28T10:00:00.000Z\tuser:early\n'],
+    [`${folder}/stamps-excluded.tsv`, 'u-out\t2026-10-28T10:00:00.000Z\tuser:excluded\n'],
+    ...Array.from({ length: SESSIONS - 1 }, (_, i) => [
+      `${folder}/stamps-other-${i}.tsv`, `u-${i}\t2026-10-29T10:00:00.000Z\tuser:other ${i}\n`,
+    ] as [string, string]),
+    [`${folder}/stamps-selected--00000000-0000-4000-8000-000000000002.tsv`, 'u-same\t2026-10-29T10:00:00.000Z\tuser:late\n'],
+  ])
+  let reads = 0
+  const drawn = disk(on, files, { id: 's-new' }, () => { reads++ })
+  await start($)
+  await drawUser($, 'u-legacy', 'legacy')
+  await drawUser($, 'u-same', 'early')
+  await drawUser($, 'u-out', 'excluded')
+  expect(drawn[0]).toBe(`[${timeOf('2026-10-28T10:00:00.000Z', new Date())}] legacy`)
+  expect(drawn[1]).toBe(`[${timeOf('2026-10-28T10:00:00.000Z', new Date())}] early`)
+  expect(drawn[2]).toBe('excluded')
+  expect(reads).toBe(52)
+})
+
+test('equal modification times still choose sessions in filename order', async ($, on) => {
+  const files = new Map<string, string>(Array.from({ length: SESSIONS + 1 }, (_, i) => [
+    `/work/.message-times/stamps-s${String(i).padStart(2, '0')}.tsv`, `u-${i}\t2026-10-29T10:00:00.000Z\tuser:row ${i}\n`,
+  ]).reverse() as [string, string][])
+  const drawn = disk(on, files, { id: 's-new' }, undefined, 1)
+  await start($)
+  await drawUser($, 'u-0', 'row 0')
+  await drawUser($, 'u-49', 'row 49')
+  await drawUser($, 'u-50', 'row 50')
+  expect(drawn[0]).toBe(`[${timeOf('2026-10-29T10:00:00.000Z', new Date())}] row 0`)
+  expect(drawn[1]).toBe(`[${timeOf('2026-10-29T10:00:00.000Z', new Date())}] row 49`)
+  expect(drawn[2]).toBe('row 50')
+})
+
+test('shared legacy history has no session identity and is read separately from 50 selected sessions', async ($, on) => {
+  const files = new Map<string, string>([
+    ['/work/.message-times/stamps.tsv', 'old-a\t2026-10-27T10:00:00.000Z\tuser:old A\nold-b\t2026-10-28T10:00:00.000Z\tuser:old B\n'],
+    ...Array.from({ length: SESSIONS + 1 }, (_, i) => [
+      `/work/.message-times/stamps-s${i}.tsv`, `u-${i}\t2026-10-29T10:00:00.000Z\tuser:row ${i}\n`,
+    ] as [string, string]),
+  ])
+  let reads = 0
+  disk(on, files, { id: 's-new' }, () => { reads++ })
+  await start($)
+  expect(JSON.stringify(await drawUser($, 'old-a', 'old A'))).toContain(`[${timeOf('2026-10-27T10:00:00.000Z', new Date())}] old A`)
+  const shared = JSON.stringify(await drawUser($, 'old-b', 'old B'))
+  expect(shared).toContain(`[${timeOf('2026-10-28T10:00:00.000Z', new Date())}] old B`)
+  expect(shared).not.toContain('──')
+  expect(reads).toBe(51)
 })
 
 test('one session resumed in two windows: the other window writes the shared file between this one\'s notes, and its note stays', async ($, on) => {
@@ -195,7 +284,7 @@ test('a resumed session reads all its writers beyond the startup cap, keeps thei
   const beforeWriter = 'u-yesterday\t2026-10-28T10:00:00.000Z\tuser:yesterday\n'
   const files = new Map<string, string>([
     [legacy, before], [writer, beforeWriter],
-    ...Array.from({ length: FILES }, (_, i) => [`${folder}/stamps-other-${i}.tsv`, `other-${i}\t2026-10-29T10:00:00.000Z\tuser:other ${i}\n`] as [string, string]),
+    ...Array.from({ length: SESSIONS }, (_, i) => [`${folder}/stamps-other-${i}.tsv`, `other-${i}\t2026-10-29T10:00:00.000Z\tuser:other ${i}\n`] as [string, string]),
   ])
   disk(on, files, { id: 's-a' })
   await start($)

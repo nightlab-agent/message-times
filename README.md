@@ -135,12 +135,16 @@ One folder, `.message-times` under the project the session runs in, holding:
   register and writes only its own file. Two windows resuming the same
   session therefore save to different files. A resume makes another writer
   file (seen in a real window; a plugin reload should too, not yet checked);
-  earlier files stay as history. At start a session reads the 50 most
-  recently written notes files and its own session's files, including its older
-  `stamps-<session id>.tsv` file. It reads its own history again at the first
-  new note. A `stamps.tsv` left by version 0.3.4 or earlier counts toward the
-  50-file limit. Both older formats are read only. Duplicate row ids keep
-  the earliest noted time; equal times keep the text key that sorts first by character code.
+  earlier files stay as history. At start a session reads all files of the 50
+  most recently written sessions and its own session's files, including its
+  older `stamps-<session id>.tsv` file. Sessions are chosen by their newest
+  file's modification time, with filename order breaking ties; one session's
+  writer files share one place in that allowance, so this can mean more than 50
+  file reads. It reads its own history again at the first new note. A
+  `stamps.tsv` left by version 0.3.4 or earlier has no session ids and is read
+  separately, outside the allowance. Both older formats are read only.
+  Duplicate row ids keep the earliest noted time; equal times keep the text key
+  that sorts first by character code.
 
 ```
 4b0e...-9a2c	2026-10-28T13:15:32.204Z	user:check worker status
@@ -170,7 +174,7 @@ the events Claude Code hands it. Everything stays on your machine.
 
 | Hook | What it does | What it changes |
 |---|---|---|
-| `session.start` | Reads the 50 most recently written notes files in the folder, then this session's files too, so a resumed session keeps its times. | Nothing. |
+| `session.start` | Reads all notes files for the 50 most recently written sessions, shared legacy history, then this session's files too, so a resumed session keeps its times. | Nothing. |
 | `session.end` | On a `/clear`, forgets the cleared conversation's notes, so a new row saying the same thing ("yes") is never drawn with an old row's time. Any other end: nothing. | Nothing. |
 | `session.append` | Notes the id and time of each kept prompt and reply (not a subagent's). | Nothing: the row is kept as Claude Code kept it. |
 | `prompt.submit` | Notes the time of the prompt by its text (the fallback described above). | Nothing: the prompt goes on as typed. |
@@ -203,7 +207,7 @@ session with `claude --plugin-dir .` from the clone, or set `CC_TYPES` to
 that file). A missing compiler or missing declarations fails the check with
 what to install; it never skips.
 
-That runs `claude plugin validate .`, `claude plugin test .` (62 tests
+That runs `claude plugin validate .`, `claude plugin test .` (68 tests
 through the test runner Claude Code ships for plugins, with a mocked file
 system), a type check
 with `tsc --noEmit` against Claude Code's declarations, the writer probe below,

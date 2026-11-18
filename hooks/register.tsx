@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { OwnIds, Stamps } from '../types'
-import { byTime, fileOf, FILES, KEEP, isNotes, isSessionNotes, mergeNotes, keyOf, opensDay, parseFile, spansDays, stampFor, textsOf, timeOf, dayLabelOf, trim, fileText } from './notes'
+import { byTime, fileOf, SESSIONS, sessionOfFile, KEEP, isNotes, isSessionNotes, mergeNotes, keyOf, opensDay, parseFile, spansDays, stampFor, textsOf, timeOf, dayLabelOf, trim, fileText } from './notes'
 
 // message-times: the time on each prompt and each reply in the main conversation
 // view (anthropics/claude-code#44763). The ctrl+o detail view has times of
@@ -65,7 +65,15 @@ async function history($: EngineInterface, folder: string, sessionId?: string) {
   const files = (await $.fs.list(folder))
     .filter(f => f.kind === 'file' && (sessionId === undefined ? isNotes(f.name) : isSessionNotes(f.name, sessionId)))
     .sort((a, b) => b.mtimeMs - a.mtimeMs || a.name.localeCompare(b.name))
-  const selected = sessionId === undefined ? files.slice(0, FILES) : files
+  const sessions = new Set<string>()
+  const selected = sessionId === undefined ? files.filter(f => {
+    const session = sessionOfFile(f.name)
+    // The original file mixes sessions without recording their ids. Read it separately.
+    if (session === null || sessions.has(session)) return true
+    if (sessions.size === SESSIONS) return false
+    sessions.add(session)
+    return true
+  }) : files
   let kept: Stamps = {}
   for (const f of selected) {
     try {

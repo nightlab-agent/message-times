@@ -13,15 +13,30 @@ are never rewritten. Reads merge duplicate row ids by earliest observation;
 exact-time conflicts use the lexically smaller key. This is a deterministic
 choice, not a claim to know which conflicting observation was correct.
 
-Startup reads the newest 50 notes files, then all files for the current
-session once its id is available. The first new note reads that session's
+Startup sorts notes files by descending modification time, then filename
+(`localeCompare`) for ties. The first occurrence of each distinct session
+selects it, up to 50 sessions; all files for those sessions are read in that
+same order, including older shards beyond the first 50 files. Only an exact
+`--<writer UUID>` suffix is stripped to group activation files with their older
+per-session file. Startup then reads all files for the current
+session once its id is available, even outside the allowance. The first new note reads that session's
 history again. Session membership includes the old per-session name and an
 exact UUID suffix, so a similarly prefixed session does not own its days.
-The original `stamps.tsv` supplies timestamps but has no session membership.
+The original `stamps.tsv` supplies timestamps but has no session membership:
+its rows hold message ids, times and text keys, not session ids. It is read
+separately, outside the 50-session allowance, and never owns day boundaries.
 Memory and each writer file retain at most 5000 notes. Files are not compacted
 or deleted; reading a frequently reloaded session's history grows with its
 writer count. Another window's new notes become visible on the next history
 read, without a live refresh of this window's drawing.
+
+This bounds selected sessions, not file reads. Startup reads every file for
+the selected sessions, plus `stamps.tsv` if present, plus the current session's
+files again after its id is available. With a new current session, the reload
+regression reads 52 files (51 shards for one session and one older session),
+versus 50 before this change. Fifty sessions with one file each still take 50
+reads; shared legacy history adds one. There is no fixed file-read bound when
+selected sessions have many activations. Reads remain sequential.
 
 The 0.4.1 guard remains on the write target: a refused read with an existing
 file or an inconclusive existence check prevents replacement. Pending notes
@@ -50,6 +65,13 @@ rows, overlapping saves, an after-read competing write, another activation's
 history, unchanged legacy history and partial-write recovery. Moving the UUID
 to module scope makes this probe fail: one writer file instead of two.
 The probe adapts state primitives and does not emulate engine hook budgets.
+
+The startup regression failed before the allowance repair: with 51 writer
+files of one session ahead of another session, that session drew `other`
+without its time; the one-file-per-session control passed. Startup tests also
+cover 50 and 51 distinct sessions, older files of selected sessions,
+modification-time ties, merge precedence and a shared `stamps.tsv` outside the
+allowance.
 
 Not yet checked on a real host: two windows resuming one session,
 including a last note from the peer between saves; a plugin reload making a
