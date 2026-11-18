@@ -81,15 +81,17 @@ async function write($: EngineInterface, options: Options, notes: Stamps, done: 
   // one's notes, nor this one over its: both are read at the next start.
   const name = fileOf(await $.session.id())
   const file = `${folder}/${name}`
-  // Read on every write: one session resumed in two windows shares this file, and the other window's notes
-  // stay. This session's own are kept here as well, so a read that lags its last write loses none of them.
+  // Two windows resuming one session share this file. Reading again keeps updates already on disk,
+  // but cannot protect one that races this write. This session's own notes are kept here as well,
+  // so a read that lags its last write loses none of those.
   let disk: Stamps = {}
   try {
     disk = parseFile(await $.fs.read(file))
   } catch (err) {
-    // a file that is there but could not be read is left alone: writing would erase its history
+    // A file that could not be read is left alone unless it is missing. If the existence check fails
+    // too, keep the file: we have not established that there is no history to erase.
     const code = (err as { code?: unknown } | null)?.code
-    if (code !== 'ENOENT' && (await $.fs.exists(file).catch(() => false))) throw err
+    if (code !== 'ENOENT' && (await $.fs.exists(file).catch(() => true))) throw err
   }
   if (done.file !== file) {
     done.file = file

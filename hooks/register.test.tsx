@@ -216,6 +216,8 @@ test('one session, two notes at once, the first one\'s write answered late: the 
   on('fs.read', () => {
     throw Object.assign(new Error('no such file'), { code: 'ENOENT' })
   })
+  // The kit does not preserve the thrown hook's errno; confirm this fixture's missing-file read.
+  on('fs.exists', () => ({ value: false }))
   on('fs.write', async (_, e) => {
     if (e.path.endsWith('stamps-s-1.tsv') && first) {
       first = false
@@ -245,4 +247,63 @@ test('comparison: the same two notes written in time order give the same answers
   const inOrder = { 'prompt:2026-10-31T22:00:00.000Z': { at: '2026-10-31T22:00:00.000Z', key }, u1: { at: '2026-10-31T22:00:03.000Z', key } }
   expect(stampFor(inOrder, 'other-id', key)).toBe('2026-10-31T22:00:00.000Z')
   expect(stampFor(inOrder, 'u1', key)).toBe('2026-10-31T22:00:03.000Z')
+})
+
+test('a failed read with an inconclusive existence check never replaces the notes; the hook and timestamp still work', async ($, on) => {
+  const writes: string[] = []
+  const drawn: string[] = []
+  on('session.id', () => ({ value: 's-1' }))
+  on('fs.read', () => { throw Object.assign(new Error('read refused'), { code: 'EIO' }) })
+  on('fs.exists', () => { throw new Error('existence check refused') })
+  on('fs.write', (_, e) => { writes.push(e.path); return { value: undefined } })
+  on('ui.render', ($, e) => {
+    const text = String((e.props as { text?: unknown }).text)
+    drawn.push(text)
+    const { Text } = $.ui.resolve(e)
+    return <Text>{text}</Text>
+  })
+  const r = await prompt($, 'u-io', 'still works')
+  expect(r.uuid).toBe('u-io')
+  await drawUser($, 'u-io', 'still works')
+  expect(drawn[0]).toMatch(STAMP)
+  expect(writes.filter(path => path.endsWith('.tsv'))).toEqual([])
+})
+
+test('malformed notes are skipped on the write path; valid history and the new timestamp survive', async ($, on) => {
+  const at = '2026-10-29T10:00:00.000Z'
+  const old = `u-old\t${at}\tuser:old\n`
+  let file = old + 'broken line\nu-bad\tnot-a-date\tuser:bad\nu-extra\t' + at + '\tuser:extra\tfield\nu-cut\t2026-'
+  on('session.id', () => ({ value: 's-1' }))
+  on('fs.read', () => ({ value: file }))
+  on('fs.exists', () => ({ value: true }))
+  on('fs.write', (_, e) => { if (e.path.endsWith('.tsv')) file = e.text; return { value: undefined } })
+  expect((await prompt($, 'u-new', 'new')).uuid).toBe('u-new')
+  const kept = parseFile(file)
+  expect(Object.keys(kept)).toEqual(['u-old', 'u-new'])
+  expect(kept['u-old']).toEqual({ at, key: 'user:old' })
+  expect(kept['u-new']!.key).toBe('user:new')
+  expect(Number.isNaN(new Date(kept['u-new']!.at).getTime())).toBe(false)
+})
+
+test('a refused write is retried by the next note without changing the earlier note\'s timestamp', async ($, on) => {
+  let file = 'u-old\t2026-10-29T10:00:00.000Z\tuser:old\n'
+  let refused = ''
+  on('session.id', () => ({ value: 's-1' }))
+  on('fs.read', () => ({ value: file }))
+  on('fs.exists', () => ({ value: true }))
+  on('fs.write', (_, e) => {
+    if (!e.path.endsWith('.tsv')) return { value: undefined }
+    if (refused === '') {
+      refused = e.text
+      throw Object.assign(new Error('disk full'), { code: 'ENOSPC' })
+    }
+    file = e.text
+    return { value: undefined }
+  })
+  expect((await prompt($, 'u-first', 'first')).uuid).toBe('u-first')
+  expect(Object.keys(parseFile(file))).toEqual(['u-old'])
+  await prompt($, 'u-second', 'second')
+  const kept = parseFile(file)
+  expect(Object.keys(kept)).toEqual(['u-old', 'u-first', 'u-second'])
+  expect(kept['u-first']).toEqual(parseFile(refused)['u-first'])
 })

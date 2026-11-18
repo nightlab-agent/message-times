@@ -178,9 +178,11 @@ It does not time tool calls, notifications or messages from other senders.
 It does not use the `timeFormat` or `timeZone` settings: times are the
 machine's local 24-hour clock. It does not change what is stored or sent.
 
-If a file cannot be read or written, the times show for this run only and
-a resume has none. A failure inside the plugin draws the row as Claude Code drew
-it and never changes a kept row.
+If a note cannot be saved, its time can still show for this run; a resume has
+only the notes that remain on disk. An interrupted write can leave a file
+incomplete. Two windows resuming one session can still lose one window's note
+when both save at the same moment. A failure inside the plugin draws the row as
+Claude Code drew it and never changes a kept row.
 
 ## Tests
 
@@ -195,7 +197,7 @@ session with `claude --plugin-dir .` from the clone, or set `CC_TYPES` to
 that file). A missing compiler or missing declarations fails the check with
 what to install; it never skips.
 
-That runs `claude plugin validate .`, `claude plugin test .` (48 tests
+That runs `claude plugin validate .`, `claude plugin test .` (53 tests
 through the test runner Claude Code ships for plugins, with a mocked file
 system), a type check
 with `tsc --noEmit` against Claude Code's declarations, a checklist of rules that Anthropic's plugin directory raised on earlier
